@@ -16,8 +16,4 @@ module.exports = async function (fastify, opts) {
     const appVersion = process.env.APP_VERSION || '0.1.0'
     return { status: 'ok', version: appVersion }
   })
-
-  fastify.get('/hugs', async function (request, reply) {
-    return { hugs: fastify.someSupport() }
-  })
 }
