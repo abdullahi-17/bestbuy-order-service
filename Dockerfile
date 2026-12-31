@@ -14,4 +14,6 @@ EXPOSE 3000
 
 ENV APP_VERSION=$APP_VERSION
 
+USER node
+
 CMD [ "npm", "start" ]

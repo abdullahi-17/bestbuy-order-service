@@ -1,4 +1,6 @@
-# RetailOps | Order Service
+# RetailOps | Order service
+
+[Azure Kubernetes Platform](https://github.com/abdullahi-17/CST8915-FInal-Project) · [Deployment evidence](https://github.com/abdullahi-17/bestbuy-order-service/actions/runs/49065068817)
 
 Store Front sends a customer ID and line items to this Node.js API. Fastify submits the order to the `orders` queue so checkout can finish before an employee opens Store Admin. Makeline reads the queue and saves the order.
 
@@ -7,11 +9,19 @@ Store Front sends a customer ID and line items to this Node.js API. Fastify subm
 | GET /health | HTTP 200 with the application version. This checks the API process only. |
 | POST / | HTTP 201 after the broker accepts the message. HTTP 503 means the service could not confirm delivery. |
 
-Check the queue or Store Admin before retrying an uncertain delivery. The same order could otherwise reach the queue twice.
+Start Product Service on port 3002 before checkout. Set PRODUCT_SERVICE_URL for another catalogue address. The API checks up to 100 distinct products and 1 to 100 units per line. A malformed request returns 400, an unknown product or changed price returns 409, and an unavailable catalogue returns 503. HTTP 201 includes orderId and totalCents.
 
-## Running the app locally
+Send the same 30-digit Idempotency-Key on retries of an unchanged order. Without a key the server creates a fresh ID for each request. Repeated requests may publish multiple messages. Makeline deduplicates at the database boundary. Broker acceptance does not guarantee persistence.
 
-Install [Node.js](https://nodejs.org/en/download/) and npm. For local testing, start RabbitMQ with [Docker](https://docs.docker.com/get-docker/) and [Docker Compose](https://docs.docker.com/compose/install/). Skip this step if Makeline's local setup already provides the broker.
+## Checkout telemetry
+
+The checkout response includes an `X-Trace-Id` header. Look up that ID in the structured checkout log and Makeline delivery log. Each attempt has a new trace, even when an idempotency key is reused. The producer puts `traceparent` in the broker application properties and keeps the order body unchanged.
+
+Run `curl -fsS http://127.0.0.1:9100/metrics` on the service host. The loopback listener counts accepted, rejected and unavailable attempts, plus total checkout duration. Counts reset on process restart. The public API on port 3000 does not serve metrics.
+
+## Run locally
+
+Install [Node.js](https://nodejs.org/en/download/) 24 and npm. For local testing, start RabbitMQ with [Docker](https://docs.docker.com/get-docker/) and [Docker Compose](https://docs.docker.com/compose/install/). Skip this step if Makeline's local setup already provides the broker.
 
 ```bash
 docker compose up
@@ -25,7 +35,7 @@ export ORDER_QUEUE_PORT=5672
 export ORDER_QUEUE_USERNAME=username
 export ORDER_QUEUE_PASSWORD=password
 export ORDER_QUEUE_NAME=orders
-npm install
+npm ci
 npm run dev
 ```
 
@@ -39,8 +49,14 @@ The [queue plugin](plugins/messagequeue.js) handles delivery. The [request handl
 
 The [original setup notes](https://github.com/abdullahi-17/bestbuy-order-service/blob/266fff1f9d30ba193f579ba21135045edcbf76fb/README.md) cover the starter project’s alternative broker settings. Use the project Terraform configuration for the AKS deployment.
 
+## Developer checks
+
+For a fresh checkout, run `npm ci` first. Use [the example](.env.example) as a reference for local shell variables. The Makefile does not load it automatically. Run `make check` to verify this service and `make run` to start it with the settings above. Run `make compose-check` to validate the Compose configuration without starting containers.
+
 ## Deployment and project credits
 
-A push to main runs the [deployment workflow](.github/workflows/deploy.yaml). It publishes a Docker image tagged with the commit hash, updates order-service in the retailops namespace and waits for AKS to finish the rollout. [View the recorded deployment](https://github.com/abdullahi-17/bestbuy-order-service/actions/runs/49057225871).
+[Service CI](.github/workflows/ci.yaml) runs on pull requests targeting main, pushes to main and manual verification. It scans the source, dependency locks and Dockerfile, runs the local checks, then builds and scans a Docker image on the runner. The image stays on the runner.
 
-I adapted the Lab 8 Algonquin Pet Store code for the CST8915 Best Buy project. The [project report](https://github.com/abdullahi-17/CST8915-FInal-Project#starter-code-and-ai-use) links the starter versions and describes how I used ChatGPT and Codex for development, testing and documentation.
+[Publish and deploy](.github/workflows/deploy.yaml) is manual. It requires main, explicit confirmation, the repository variable `ENABLE_AKS_DEPLOY=true` and a successful verification job. The rebuilt release image must pass a second scan before Docker Hub login. Leave the variable unset for the retired Azure environment. The recorded deployment above predates this change.
+
+I adapted the Algonquin Pet Store starter code for CST8915. See [starter versions and AI assistance](https://github.com/abdullahi-17/CST8915-FInal-Project#starter-code-and-ai-use) for the original sources and my contributions.
